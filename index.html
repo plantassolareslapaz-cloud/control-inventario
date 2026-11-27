@@ -38,8 +38,19 @@
       </div>
       <div>
         <h2 class="text-base font-semibold text-gray-900">Registrar movimiento</h2>
-        <p class="text-sm text-gray-500 mt-0.5">Escanea el código QR del producto para sumar o restar existencia.</p>
+        <p class="text-sm text-gray-500 mt-0.5">Escanea el código QR del producto para sumar o restar existencia en el almacén de trabajo.</p>
       </div>
+    </div>
+
+    <div class="flex flex-col sm:flex-row sm:items-center gap-2 mb-4 p-3 bg-gray-50 border border-gray-200 rounded-md">
+      <label for="almacenTrabajo" class="text-sm font-medium text-gray-700 shrink-0 flex items-center gap-1.5">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-gray-500"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg>
+        Almacén de trabajo
+      </label>
+      <select id="almacenTrabajo" onchange="cambiarAlmacenTrabajo()" class="sm:w-64 border border-gray-200 rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+        <option value="">Cargando…</option>
+      </select>
+      <button onclick="abrirAlmacenes()" class="sm:ml-auto text-sm font-medium text-blue-700 hover:text-blue-800 self-start sm:self-auto">Administrar almacenes</button>
     </div>
 
     <div class="flex flex-wrap gap-2">
@@ -83,7 +94,7 @@
         </div>
         <div>
           <h2 class="text-base font-semibold text-gray-900">Baja rápida</h2>
-          <p class="text-sm text-gray-500 mt-0.5">Busca el producto o abre la cámara para escanear su QR. Cada escaneo resta 1 unidad.</p>
+          <p class="text-sm text-gray-500 mt-0.5">Busca el producto o abre la cámara para escanear su QR. Cada escaneo resta 1 unidad de <span id="bajaAlmacenNombre" class="font-semibold text-gray-700"></span>.</p>
         </div>
       </div>
       <button onclick="toggleBaja()" aria-label="Cerrar baja rápida" class="w-8 h-8 shrink-0 border border-gray-200 rounded-md flex items-center justify-center text-gray-500 hover:bg-gray-50">
@@ -123,12 +134,15 @@
       </div>
       <div>
         <h2 class="text-base font-semibold text-gray-900">Buscar en el inventario</h2>
-        <p class="text-sm text-gray-500 mt-0.5">Filtra por el campo que necesites.</p>
+        <p class="text-sm text-gray-500 mt-0.5">Filtra por almacén y por el campo que necesites.</p>
       </div>
     </div>
 
     <div class="flex flex-col sm:flex-row gap-2">
-      <select id="filterField" class="sm:w-44 border border-gray-200 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+      <select id="filterAlmacen" aria-label="Filtrar por almacén" class="sm:w-52 border border-gray-200 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+        <option value="">Todos los almacenes</option>
+      </select>
+      <select id="filterField" aria-label="Campo de búsqueda" class="sm:w-44 border border-gray-200 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
         <option value="codigo">Código</option>
         <option value="descripcion">Descripción</option>
         <option value="familia">Familia</option>
@@ -141,14 +155,16 @@
       </div>
     </div>
 
-    <button id="chipBajoStock" onclick="toggleChip()" class="mt-3 border border-gray-200 text-gray-600 rounded-md px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5">
-      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-      Solo bajo stock / agotados
-    </button>
-        <button onclick="exportarMarca()" class="mt-3 ml-2 border border-gray-200 text-gray-600 hover:bg-gray-50 rounded-md px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5">
-      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
-      Exportar marca a Excel
-    </button>
+    <div class="flex flex-wrap gap-2 mt-3">
+      <button id="chipBajoStock" onclick="toggleChip()" class="border border-gray-200 text-gray-600 rounded-md px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        Solo bajo stock / agotados
+      </button>
+      <button onclick="abrirExportar()" class="border border-gray-200 text-gray-600 hover:bg-gray-50 rounded-md px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+        Exportar a Excel
+      </button>
+    </div>
   </div>
 </div>
 
@@ -173,13 +189,19 @@
         <input type="text" id="newFamilia" placeholder="Familia" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
         <input type="text" id="newMarca" placeholder="Marca" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
         <input type="text" id="newEstatus" placeholder="Estatus" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
-        <input type="number" id="newExistencia" placeholder="Existencia" value="0" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
         <input type="text" id="newUnidad" placeholder="Unidad" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
-        <input type="text" id="newUbicacion" placeholder="Ubicación" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
         <input type="text" id="newMoneda" placeholder="Moneda (MXN)" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
         <input type="number" step="0.01" id="newCosto" placeholder="Último costo (IVA incluido)" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
         <input type="number" step="0.01" id="newPMayoreo" placeholder="Precio mayoreo (IVA incluido)" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
         <input type="number" step="0.01" id="newPPublico" placeholder="Precio público (IVA incluido)" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
+      </div>
+      <div class="border-t border-gray-100 pt-3">
+        <div class="text-xs font-medium text-gray-500 mb-2">Existencia inicial</div>
+        <select id="newAlmacen" aria-label="Almacén" class="w-full border border-gray-200 rounded-md px-3 py-2 text-sm mb-2"></select>
+        <div class="grid grid-cols-2 gap-2">
+          <input type="text" id="newUbicacion" placeholder="Ubicación (ej. Q3)" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
+          <input type="number" min="0" id="newExistencia" placeholder="Existencia" value="0" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
+        </div>
       </div>
     </div>
     <button onclick="guardarNuevo()" class="w-full mt-4 bg-blue-700 hover:bg-blue-800 text-white rounded-md px-4 py-2 text-sm font-medium">Guardar producto</button>
@@ -203,13 +225,19 @@
         <input type="text" id="editFamilia" placeholder="Familia" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
         <input type="text" id="editMarca" placeholder="Marca" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
         <input type="text" id="editEstatus" placeholder="Estatus" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
-        <input type="number" id="editExistencia" placeholder="Existencia" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
         <input type="text" id="editUnidad" placeholder="Unidad" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
-        <input type="text" id="editUbicacion" placeholder="Ubicación" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
         <input type="text" id="editMoneda" placeholder="Moneda" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
         <input type="number" step="0.01" id="editCosto" placeholder="Último costo (IVA incluido)" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
         <input type="number" step="0.01" id="editPMayoreo" placeholder="Precio mayoreo (IVA incluido)" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
         <input type="number" step="0.01" id="editPPublico" placeholder="Precio público (IVA incluido)" class="border border-gray-200 rounded-md px-3 py-2 text-sm">
+      </div>
+      <div class="border-t border-gray-100 pt-3">
+        <div class="text-xs font-medium text-gray-500 mb-2">Existencia por almacén</div>
+        <div id="editExistencias" class="space-y-2"></div>
+        <div id="editAgregarBox" class="flex gap-2 mt-2">
+          <select id="editAgregarAlmacen" aria-label="Almacén para agregar" class="flex-1 min-w-0 border border-gray-200 rounded-md px-3 py-2 text-sm"></select>
+          <button type="button" onclick="agregarAlmacenEnEdicion()" class="shrink-0 border border-gray-200 rounded-md px-3 py-2 text-sm font-medium hover:bg-gray-50">Agregar</button>
+        </div>
       </div>
     </div>
     <button onclick="validarYEditar()" class="w-full mt-4 bg-blue-700 hover:bg-blue-800 text-white rounded-md px-4 py-2 text-sm font-medium">Actualizar</button>
@@ -220,7 +248,8 @@
 <!-- Modal: cantidad -->
 <div id="qtyModal" class="modal-overlay">
   <div class="bg-white rounded-lg shadow-xl w-full max-w-xs p-5">
-    <h3 class="text-base font-semibold text-gray-900 mb-3">Cantidad a mover — <span id="qtyCodigo" class="text-gray-500 font-normal"></span></h3>
+    <h3 class="text-base font-semibold text-gray-900 mb-1">Cantidad a mover — <span id="qtyCodigo" class="text-gray-500 font-normal"></span></h3>
+    <p class="text-xs text-gray-500 mb-3">Almacén: <span id="qtyAlmacen" class="font-semibold text-gray-700"></span></p>
     <input type="number" id="qtyInput" value="1" min="1" class="w-full border border-gray-200 rounded-md px-3 py-2 text-sm mb-4">
     <button onclick="procesarMovimiento()" class="w-full bg-blue-700 hover:bg-blue-800 text-white rounded-md px-4 py-2 text-sm font-medium">Confirmar</button>
     <button onclick="cerrarModal('qtyModal')" class="w-full mt-2 border border-gray-200 rounded-md px-4 py-2 text-sm font-medium hover:bg-gray-50">Cancelar</button>
@@ -237,6 +266,34 @@
   </div>
 </div>
 
+<!-- Modal: Administrar almacenes -->
+<div id="almacenesModal" class="modal-overlay">
+  <div class="bg-white rounded-lg shadow-xl w-full max-w-sm max-h-[85vh] overflow-y-auto p-5">
+    <h3 class="text-base font-semibold text-gray-900 mb-1">Almacenes</h3>
+    <p class="text-sm text-gray-500 mb-3">Lista de almacenes donde se puede registrar existencia.</p>
+    <ul id="listaAlmacenes" class="divide-y divide-gray-100 border border-gray-200 rounded-md mb-3"></ul>
+    <div class="flex gap-2">
+      <input type="text" id="nuevoAlmacenNombre" placeholder="Nombre del almacén nuevo" onkeydown="if (event.key === 'Enter') crearAlmacen()" class="flex-1 min-w-0 border border-gray-200 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+      <button onclick="crearAlmacen()" class="shrink-0 bg-blue-700 hover:bg-blue-800 text-white rounded-md px-4 py-2 text-sm font-medium">Agregar</button>
+    </div>
+    <button onclick="cerrarModal('almacenesModal')" class="w-full mt-3 border border-gray-200 rounded-md px-4 py-2 text-sm font-medium hover:bg-gray-50">Cerrar</button>
+  </div>
+</div>
+
+<!-- Modal: Exportar a Excel -->
+<div id="exportModal" class="modal-overlay">
+  <div class="bg-white rounded-lg shadow-xl w-full max-w-sm p-5">
+    <h3 class="text-base font-semibold text-gray-900 mb-4">Exportar a Excel</h3>
+    <label for="expAlmacen" class="block text-sm font-medium text-gray-700 mb-1">Almacén</label>
+    <select id="expAlmacen" onchange="actualizarResumenExport()" class="w-full border border-gray-200 rounded-md px-3 py-2 text-sm mb-3"></select>
+    <label for="expMarca" class="block text-sm font-medium text-gray-700 mb-1">Marca</label>
+    <select id="expMarca" onchange="actualizarResumenExport()" class="w-full border border-gray-200 rounded-md px-3 py-2 text-sm mb-2"></select>
+    <p id="expResumen" class="text-xs text-gray-500 mb-4"></p>
+    <button onclick="exportarExcel()" class="w-full bg-blue-700 hover:bg-blue-800 text-white rounded-md px-4 py-2 text-sm font-medium">Descargar Excel</button>
+    <button onclick="cerrarModal('exportModal')" class="w-full mt-2 border border-gray-200 rounded-md px-4 py-2 text-sm font-medium hover:bg-gray-50">Cancelar</button>
+  </div>
+</div>
+
 <div id="toastContainer" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[2000] flex flex-col items-center gap-2 w-[calc(100%-2rem)] max-w-sm"></div>
 
 <script>
@@ -246,10 +303,17 @@
   let productosGlobales = [], modoActual = null, codEscaneado = null, scanner = null;
   let qrActualParaDescarga = '';
   let soloBajoStock = false;
+  let almacenes = [];            // [{ id, nombre }]
+  let edicionExistencias = [];   // filas de almacén del modal de edición
 
   const ICON_DOWNLOAD = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>`;
   const ICON_PENCIL = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
   const ICON_TRASH = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>`;
+
+  // Escapa texto antes de meterlo en el HTML (por si una descripción trae < > o comillas)
+  function esc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
 
   function showToast(msg, type = '') {
     const c = document.getElementById('toastContainer');
@@ -276,12 +340,113 @@
     return v + (moneda ? ' ' + moneda : '');
   }
 
+  function plural(n, uno, varios) { return n === 1 ? uno : varios; }
+
+  // ---------- Almacenes ----------
+  function existenciasDe(p) { return Array.isArray(p.existencias) ? p.existencias : []; }
+  function filaAlmacen(p, idAlm) { return existenciasDe(p).find(e => Number(e.id_almacen) === Number(idAlm)); }
+  function existenciaEn(p, idAlm) { const f = filaAlmacen(p, idAlm); return f ? (Number(f.existencia) || 0) : 0; }
+  function existenciaTotal(p) {
+    const filas = existenciasDe(p);
+    return filas.length ? filas.reduce((s, e) => s + (Number(e.existencia) || 0), 0) : (Number(p.existencia) || 0);
+  }
+  function nombreAlmacen(id) { const a = almacenes.find(a => Number(a.id) === Number(id)); return a ? a.nombre : ''; }
+  function almacenTrabajoId() { return parseInt(document.getElementById('almacenTrabajo').value) || null; }
+  function filtroAlmacenId() { return parseInt(document.getElementById('filterAlmacen').value) || null; }
+
+  function opcionesAlmacen(seleccionado, conTodos) {
+    return (conTodos ? '<option value="">Todos los almacenes</option>' : '') +
+      almacenes.map(a => `<option value="${a.id}" ${String(a.id) === String(seleccionado) ? 'selected' : ''}>${esc(a.nombre)}</option>`).join('');
+  }
+
+  async function cargarAlmacenes() {
+    try {
+      const res = await fetch(`${API_URL}/almacenes`);
+      if (!res.ok) throw new Error('bad status');
+      almacenes = await res.json();
+    } catch (e) {
+      almacenes = [];
+      showToast('No se pudieron cargar los almacenes', 'error');
+    }
+
+    let guardado = null;
+    try { guardado = localStorage.getItem('almacenTrabajo'); } catch (e) {}
+    const selTrabajo = document.getElementById('almacenTrabajo');
+    const deseado = selTrabajo.value || guardado;
+    const trabajo = almacenes.some(a => String(a.id) === String(deseado)) ? deseado : (almacenes[0] ? almacenes[0].id : '');
+    selTrabajo.innerHTML = almacenes.length ? opcionesAlmacen(trabajo, false) : '<option value="">Sin almacenes</option>';
+
+    const selFiltro = document.getElementById('filterAlmacen');
+    selFiltro.innerHTML = opcionesAlmacen(selFiltro.value, true);
+
+    document.getElementById('newAlmacen').innerHTML = opcionesAlmacen(trabajo, false);
+    actualizarEtiquetaBaja();
+    renderListaAlmacenes();
+  }
+
+  function cambiarAlmacenTrabajo() {
+    try { localStorage.setItem('almacenTrabajo', document.getElementById('almacenTrabajo').value); } catch (e) {}
+    document.getElementById('newAlmacen').value = document.getElementById('almacenTrabajo').value;
+    actualizarEtiquetaBaja();
+    if (bajaItems.length) {
+      bajaItems = [];
+      showToast('Se vació la lista de baja porque cambiaste de almacén');
+    }
+    renderBaja();
+    if (bajaActiva) buscarParaBaja();
+  }
+
+  function actualizarEtiquetaBaja() {
+    const el = document.getElementById('bajaAlmacenNombre');
+    if (el) el.textContent = nombreAlmacen(almacenTrabajoId()) || '—';
+  }
+
+  function abrirAlmacenes() {
+    renderListaAlmacenes();
+    abrirModal('almacenesModal');
+    setTimeout(() => document.getElementById('nuevoAlmacenNombre').focus(), 50);
+  }
+
+  function renderListaAlmacenes() {
+    const ul = document.getElementById('listaAlmacenes');
+    if (!ul) return;
+    ul.innerHTML = almacenes.length
+      ? almacenes.map(a => {
+          const n = productosGlobales.filter(p => filaAlmacen(p, a.id)).length;
+          return `<li class="flex items-center justify-between px-3 py-2 text-sm">
+            <span class="font-medium text-gray-800">${esc(a.nombre)}</span>
+            <span class="text-xs text-gray-500">${n} ${plural(n, 'producto', 'productos')}</span>
+          </li>`;
+        }).join('')
+      : '<li class="px-3 py-3 text-sm text-gray-500 text-center">Aún no hay almacenes.</li>';
+  }
+
+  async function crearAlmacen() {
+    const inp = document.getElementById('nuevoAlmacenNombre');
+    const nombre = inp.value.trim();
+    if (!nombre) { showToast('Escribe el nombre del almacén', 'error'); return; }
+    try {
+      const res = await fetch(`${API_URL}/almacenes`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'No se pudo crear el almacén');
+      inp.value = '';
+      await cargarAlmacenes();
+      showToast(`Almacén "${data.nombre}" agregado`, 'success');
+    } catch (e) {
+      showToast(e instanceof TypeError ? 'No se pudo conectar con el servidor' : e.message, 'error');
+    }
+  }
+
+  // ---------- Productos ----------
   async function cargar() {
     try {
       const res = await fetch(`${API_URL}/productos`);
       if (!res.ok) throw new Error('bad status');
       productosGlobales = await res.json();
       aplicarFiltros();
+      renderListaAlmacenes();
     } catch (e) {
       document.getElementById('contenedorTarjetas').innerHTML =
         '<div class="col-span-full text-center py-16 text-gray-500 text-sm">No se pudo cargar el inventario.</div>';
@@ -290,16 +455,27 @@
   }
 
   function aplicarFiltros() {
+    const alm = filtroAlmacenId();
     const campo = document.getElementById('filterField').value;
     const texto = document.getElementById('searchInput').value.trim().toLowerCase();
     let data = productosGlobales;
+    if (alm) {
+      data = data.filter(p => filaAlmacen(p, alm));
+    }
     if (texto) {
-      data = data.filter(p => (p[campo] || '').toString().toLowerCase().includes(texto));
+      data = data.filter(p => {
+        if (campo === 'ubicacion') {
+          return existenciasDe(p)
+            .filter(e => !alm || Number(e.id_almacen) === alm)
+            .some(e => (e.ubicacion || '').toLowerCase().includes(texto));
+        }
+        return (p[campo] || '').toString().toLowerCase().includes(texto);
+      });
     }
     if (soloBajoStock) {
-      data = data.filter(p => (Number(p.existencia) || 0) <= UMBRAL_BAJO);
+      data = data.filter(p => (alm ? existenciaEn(p, alm) : existenciaTotal(p)) <= UMBRAL_BAJO);
     }
-    renderizar(data);
+    renderizar(data, alm);
   }
 
   function toggleChip() {
@@ -315,8 +491,9 @@
 
   document.getElementById('searchInput').addEventListener('keyup', aplicarFiltros);
   document.getElementById('filterField').addEventListener('change', aplicarFiltros);
+  document.getElementById('filterAlmacen').addEventListener('change', aplicarFiltros);
 
-  function renderizar(data) {
+  function renderizar(data, alm) {
     const cont = document.getElementById('contenedorTarjetas');
     if (!data.length) {
       cont.innerHTML = '<div class="col-span-full text-center py-16 text-gray-500 text-sm">No hay productos que coincidan con tu búsqueda.</div>';
@@ -324,45 +501,68 @@
     }
 
     cont.innerHTML = data.map(p => {
-      const existencia = Number(p.existencia) || 0;
+      const existencia = alm ? existenciaEn(p, alm) : existenciaTotal(p);
       const agotado = existencia <= 0;
       const bajo = !agotado && existencia <= UMBRAL_BAJO;
       let badges = '';
       if (agotado) badges += `<span class="bg-red-100 text-red-700 rounded-full font-medium px-2 py-0.5 text-xs">Agotado</span>`;
       if (bajo) badges += `<span class="bg-orange-100 text-orange-700 rounded-full font-medium px-2 py-0.5 text-xs">Bajo stock</span>`;
 
+      // "value" ya debe venir escapado
       function row(label, value, strong) {
-        return `<div class="flex items-center justify-between py-1.5 text-sm">
+        return `<div class="flex items-center justify-between gap-3 py-1.5 text-sm">
           <span class="text-gray-500">${label}</span>
           <span class="text-right max-w-[60%] truncate ${strong ? 'font-semibold text-gray-900' : 'font-medium text-gray-800'}">${value}</span>
         </div>`;
       }
 
+      const filas = existenciasDe(p);
+      const tablaAlmacenes = filas.length
+        ? `<table class="w-full text-xs">
+            <thead>
+              <tr class="text-gray-400">
+                <th class="text-left font-medium py-1 px-1">Almacén</th>
+                <th class="text-left font-medium py-1 px-1">Ubicación</th>
+                <th class="text-right font-medium py-1 px-1">Exist.</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filas.map(e => `<tr class="${alm && Number(e.id_almacen) === alm ? 'bg-blue-50 font-semibold' : ''}">
+                <td class="py-1 px-1 text-gray-800">${esc(e.almacen)}</td>
+                <td class="py-1 px-1 text-gray-600">${esc(e.ubicacion || '-')}</td>
+                <td class="py-1 px-1 text-right text-gray-900">${Number(e.existencia) || 0}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>`
+        : '<p class="text-xs text-gray-400">Sin almacén asignado</p>';
+
+      const etiquetaExistencia = alm ? `Existencia en ${esc(nombreAlmacen(alm))}` : 'Existencia total';
+
       return `
       <div class="bg-white border border-gray-200 rounded-lg shadow-sm hover:shadow-md transition-shadow p-5">
         <div class="flex items-start justify-between gap-2 mb-3">
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="font-semibold text-gray-900">${p.codigo}</span>
+            <span class="font-semibold text-gray-900">${esc(p.codigo)}</span>
             ${badges}
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <img src="${qrUrl(p.codigo, 100)}" alt="QR de ${p.codigo}" class="w-10 h-10 rounded-md border border-gray-200 cursor-pointer" onclick="abrirQRGrande('${p.codigo}')">
+            <img src="${qrUrl(p.codigo, 100)}" alt="QR de ${esc(p.codigo)}" class="w-10 h-10 rounded-md border border-gray-200 cursor-pointer" onclick="abrirQRGrande('${p.codigo}')">
             <button onclick="descargarQR('${p.codigo}')" title="Descargar QR" class="w-7 h-7 border border-gray-200 rounded-md flex items-center justify-center text-gray-500 hover:bg-gray-50">${ICON_DOWNLOAD}</button>
           </div>
         </div>
 
-        <p class="text-sm text-gray-600 mb-2">${p.descripcion}</p>
+        <p class="text-sm text-gray-600 mb-2">${esc(p.descripcion)}</p>
 
         <div class="divide-y divide-gray-100 border-t border-gray-100">
-          ${row('Familia', p.familia || '-')}
-          ${row('Marca', p.marca || '-')}
-          ${row('Estatus', p.estatus || '-')}
-          ${row('Existencia', `${existencia} ${p.unidad || ''}`, true)}
-          ${row('Ubicación', p.ubicacion || '-')}
-          ${row('Último costo (IVA incluido)', formatMoney(p.ultimo_costo, p.moneda))}
-          ${row('Precio mayoreo (IVA incluido)', formatMoney(p.precio_mayoreo, p.moneda))}
-          ${row('Precio público (IVA incluido)', formatMoney(p.precio_publico, p.moneda))}
-          ${row('Última act.', formatearFecha(p.ultima_actualizacion))}
+          ${row('Familia', esc(p.familia || '-'))}
+          ${row('Marca', esc(p.marca || '-'))}
+          ${row('Estatus', esc(p.estatus || '-'))}
+          ${row(etiquetaExistencia, `${existencia} ${esc(p.unidad || '')}`, true)}
+          <div class="py-2">${tablaAlmacenes}</div>
+          ${row('Último costo (IVA incluido)', esc(formatMoney(p.ultimo_costo, p.moneda)))}
+          ${row('Precio mayoreo (IVA incluido)', esc(formatMoney(p.precio_mayoreo, p.moneda)))}
+          ${row('Precio público (IVA incluido)', esc(formatMoney(p.precio_publico, p.moneda)))}
+          ${row('Última act.', esc(formatearFecha(p.ultima_actualizacion)))}
         </div>
 
         <div class="flex gap-2 mt-4">
@@ -399,7 +599,9 @@
     }
   }
 
+  // ---------- Entrada / Salida con QR ----------
   function cambiarModo(m) {
+    if (!almacenTrabajoId()) { showToast('Primero elige o da de alta un almacén', 'error'); return; }
     if (bajaActiva) cerrarBaja();
     modoActual = m;
     document.getElementById('scannerArea').classList.remove('hidden');
@@ -416,6 +618,7 @@
     scanner.render((decoded) => {
       codEscaneado = decoded;
       document.getElementById('qtyCodigo').textContent = decoded;
+      document.getElementById('qtyAlmacen').textContent = nombreAlmacen(almacenTrabajoId());
       abrirModal('qtyModal');
       try { scanner.pause(); } catch (e) {}
     });
@@ -430,17 +633,20 @@
 
   async function procesarMovimiento() {
     const cant = parseInt(document.getElementById('qtyInput').value);
+    if (!Number.isInteger(cant) || cant < 1) { showToast('La cantidad debe ser 1 o más', 'error'); return; }
+    const alm = almacenTrabajoId();
+    if (!alm) { showToast('Elige un almacén de trabajo', 'error'); return; }
     try {
       const res = await fetch(`${API_URL}/movimiento`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: codEscaneado, cantidad: modoActual === 'entrada' ? cant : -cant })
+        body: JSON.stringify({ id: codEscaneado, cantidad: modoActual === 'entrada' ? cant : -cant, id_almacen: alm })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Error en movimiento');
       cerrarModal('qtyModal');
       document.getElementById('qtyInput').value = 1;
-      showToast(`${data.status}: ${data.producto} → ${data.nuevo_stock}`, 'success');
+      showToast(`${data.status} en ${data.almacen}: ${data.producto} → ${data.nuevo_stock}`, 'success');
       cargar();
       if (scanner) { try { scanner.resume(); } catch (e) {} }
     } catch (e) {
@@ -448,6 +654,7 @@
     }
   }
 
+  // ---------- Alta ----------
   function limpiarFormularioNuevo() {
     ['newCod','newDesc','newFamilia','newMarca','newEstatus','newUnidad','newUbicacion','newMoneda'].forEach(id => document.getElementById(id).value = '');
     document.getElementById('newExistencia').value = 0;
@@ -455,21 +662,26 @@
   }
 
   async function guardarNuevo() {
+    const idAlm = parseInt(document.getElementById('newAlmacen').value) || null;
+    const existencia = parseInt(document.getElementById('newExistencia').value || 0);
     const datos = {
       codigo: document.getElementById('newCod').value.trim(),
       descripcion: document.getElementById('newDesc').value.trim(),
       familia: document.getElementById('newFamilia').value,
       marca: document.getElementById('newMarca').value,
       estatus: document.getElementById('newEstatus').value,
-      existencia: parseInt(document.getElementById('newExistencia').value || 0),
+      existencia: Number.isInteger(existencia) ? existencia : 0,
       unidad: document.getElementById('newUnidad').value,
-      ubicacion: document.getElementById('newUbicacion').value,
+      ubicacion: document.getElementById('newUbicacion').value.trim(),
       moneda: document.getElementById('newMoneda').value,
       ultimo_costo: parseFloat(document.getElementById('newCosto').value || 0),
       precio_mayoreo: parseFloat(document.getElementById('newPMayoreo').value || 0),
-      precio_publico: parseFloat(document.getElementById('newPPublico').value || 0)
+      precio_publico: parseFloat(document.getElementById('newPPublico').value || 0),
+      id_almacen: idAlm
     };
     if (!datos.codigo || !datos.descripcion) { showToast('Código y descripción son obligatorios', 'error'); return; }
+    if (!idAlm) { showToast('Elige el almacén donde se da de alta', 'error'); return; }
+    if (datos.existencia < 0) { showToast('La existencia no puede ser negativa', 'error'); return; }
     try {
       const res = await fetch(`${API_URL}/productos`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos)
@@ -485,29 +697,66 @@
     }
   }
 
+  // ---------- Edición ----------
   function prepararEd(cod) {
     const p = productosGlobales.find(prod => prod.codigo === cod);
+    if (!p) return;
     document.getElementById('editId').value = p.codigo;
     document.getElementById('editTitleCod').textContent = p.codigo;
     document.getElementById('editDesc').value = p.descripcion || '';
     document.getElementById('editFamilia').value = p.familia || '';
     document.getElementById('editMarca').value = p.marca || '';
     document.getElementById('editEstatus').value = p.estatus || '';
-    document.getElementById('editExistencia').value = p.existencia || 0;
     document.getElementById('editUnidad').value = p.unidad || '';
-    document.getElementById('editUbicacion').value = p.ubicacion || '';
     document.getElementById('editMoneda').value = p.moneda || '';
     document.getElementById('editCosto').value = p.ultimo_costo || 0;
     document.getElementById('editPMayoreo').value = p.precio_mayoreo || 0;
     document.getElementById('editPPublico').value = p.precio_publico || 0;
     document.getElementById('passInput').value = '';
+    edicionExistencias = existenciasDe(p).map(e => ({
+      id_almacen: e.id_almacen,
+      nombre: e.almacen,
+      ubicacion: e.ubicacion || '',
+      existencia: Number(e.existencia) || 0
+    }));
+    renderEdicionExistencias();
     abrirModal('editModal');
+  }
+
+  function renderEdicionExistencias() {
+    const cont = document.getElementById('editExistencias');
+    const columnas = 'grid grid-cols-[1fr_5.5rem_4.5rem] gap-2';
+    cont.innerHTML = edicionExistencias.length
+      ? `<div class="${columnas} text-xs text-gray-400"><span>Almacén</span><span>Ubicación</span><span class="text-right">Exist.</span></div>` +
+        edicionExistencias.map((e, i) => `<div class="${columnas} items-center">
+          <span class="text-sm text-gray-800 truncate" title="${esc(e.nombre)}">${esc(e.nombre)}</span>
+          <input type="text" value="${esc(e.ubicacion)}" oninput="edicionExistencias[${i}].ubicacion = this.value" placeholder="-" aria-label="Ubicación en ${esc(e.nombre)}" class="w-full border border-gray-200 rounded-md px-2 py-1.5 text-sm">
+          <input type="number" min="0" value="${Number(e.existencia) || 0}" oninput="edicionExistencias[${i}].existencia = this.value" aria-label="Existencia en ${esc(e.nombre)}" class="w-full border border-gray-200 rounded-md px-2 py-1.5 text-sm text-right">
+        </div>`).join('')
+      : '<p class="text-sm text-gray-400">Este producto aún no está en ningún almacén.</p>';
+
+    const libres = almacenes.filter(a => !edicionExistencias.some(e => Number(e.id_almacen) === Number(a.id)));
+    document.getElementById('editAgregarAlmacen').innerHTML = libres.map(a => `<option value="${a.id}">${esc(a.nombre)}</option>`).join('');
+    document.getElementById('editAgregarBox').classList.toggle('hidden', !libres.length);
+  }
+
+  function agregarAlmacenEnEdicion() {
+    const id = parseInt(document.getElementById('editAgregarAlmacen').value);
+    if (!id) return;
+    edicionExistencias.push({ id_almacen: id, nombre: nombreAlmacen(id), ubicacion: '', existencia: 0 });
+    renderEdicionExistencias();
   }
 
   async function validarYEditar() {
     if (document.getElementById('passInput').value !== 'admin123') {
       showToast('Contraseña incorrecta', 'error');
       return;
+    }
+    const existencias = [];
+    for (const e of edicionExistencias) {
+      const n = parseInt(e.existencia);
+      if (!Number.isInteger(n) || n < 0) { showToast(`Existencia inválida en ${e.nombre}`, 'error'); return; }
+      existencias.push({ id_almacen: e.id_almacen, ubicacion: String(e.ubicacion || '').trim(), existencia: n });
     }
     const codigo = document.getElementById('editId').value;
     const datos = {
@@ -516,16 +765,15 @@
       familia: document.getElementById('editFamilia').value,
       marca: document.getElementById('editMarca').value,
       estatus: document.getElementById('editEstatus').value,
-      existencia: parseInt(document.getElementById('editExistencia').value || 0),
       unidad: document.getElementById('editUnidad').value,
-      ubicacion: document.getElementById('editUbicacion').value,
       moneda: document.getElementById('editMoneda').value,
       ultimo_costo: parseFloat(document.getElementById('editCosto').value || 0),
       precio_mayoreo: parseFloat(document.getElementById('editPMayoreo').value || 0),
-      precio_publico: parseFloat(document.getElementById('editPPublico').value || 0)
+      precio_publico: parseFloat(document.getElementById('editPPublico').value || 0),
+      existencias
     };
     try {
-      const res = await fetch(`${API_URL}/productos/${codigo}`, {
+      const res = await fetch(`${API_URL}/productos/${encodeURIComponent(codigo)}`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos)
       });
       if (!res.ok) { const d = await res.json(); throw new Error(d.detail || 'Error al actualizar'); }
@@ -538,9 +786,9 @@
   }
 
   async function borrarProducto(codigo) {
-    if (!confirm(`¿Eliminar permanentemente el código ${codigo}?`)) return;
+    if (!confirm(`¿Eliminar permanentemente el código ${codigo}? Se borra de todos los almacenes.`)) return;
     try {
-      const res = await fetch(`${API_URL}/productos/${codigo}`, { method: 'DELETE' });
+      const res = await fetch(`${API_URL}/productos/${encodeURIComponent(codigo)}`, { method: 'DELETE' });
       if (!res.ok) { const d = await res.json(); throw new Error(d.detail || 'Error al eliminar'); }
       showToast('Producto eliminado', 'success');
       cargar();
@@ -549,7 +797,7 @@
     }
   }
 
-  // ---------- Baja rápida: restar existencia a varios productos ----------
+  // ---------- Baja rápida: restar existencia a varios productos del almacén de trabajo ----------
   let bajaActiva = false;
   let bajaItems = [];            // [{ codigo, qty, error }] — el más reciente primero
   let scannerBaja = null;
@@ -559,8 +807,6 @@
   let audioCtx = null;
 
   const ICON_X = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
-
-  function plural(n, uno, varios) { return n === 1 ? uno : varios; }
 
   function buscarProducto(codigo) {
     return productosGlobales.find(p => p.codigo === codigo) ||
@@ -583,6 +829,7 @@
 
   function toggleBaja() {
     if (procesandoBaja) return;
+    if (!bajaActiva && !almacenTrabajoId()) { showToast('Primero elige o da de alta un almacén', 'error'); return; }
     bajaActiva = !bajaActiva;
     document.getElementById('btnBaja').className =
       'flex-1 min-w-28 rounded-md px-4 py-2 text-sm font-medium flex items-center justify-center gap-1.5 transition-colors ' +
@@ -593,6 +840,7 @@
     ultimoEscaneoBaja = { codigo: null, t: 0 };
     document.getElementById('bajaBuscar').value = '';
     document.getElementById('bajaResultados').classList.add('hidden');
+    actualizarEtiquetaBaja();
     renderBaja();
     detenerCamaraBaja();   // la cámara siempre empieza apagada; se enciende con el botón "Escanear QR"
     if (bajaActiva) {
@@ -663,12 +911,14 @@
 
   function agregarABaja(codigo) {
     if (procesandoBaja) return;
+    const alm = almacenTrabajoId();
+    if (!alm) { showToast('Elige un almacén de trabajo', 'error'); return; }
     const p = buscarProducto(codigo);
     if (!p) { showToast(`Código no encontrado: ${codigo}`, 'error'); return; }
-    const ex = Number(p.existencia) || 0;
-    if (ex <= 0) { showToast(`${p.codigo} no tiene existencia`, 'error'); return; }
+    const ex = existenciaEn(p, alm);
+    if (ex <= 0) { showToast(`${p.codigo} no tiene existencia en ${nombreAlmacen(alm)}`, 'error'); return; }
     let it = bajaItems.find(i => i.codigo === p.codigo);
-    if (it && it.qty >= ex) { showToast(`${p.codigo}: solo hay ${ex} en existencia`, 'error'); return; }
+    if (it && it.qty >= ex) { showToast(`${p.codigo}: solo hay ${ex} en ${nombreAlmacen(alm)}`, 'error'); return; }
     if (!it) it = { codigo: p.codigo, qty: 0, error: null };
     it.qty += 1;
     it.error = null;
@@ -683,7 +933,7 @@
     const it = bajaItems.find(i => i.codigo === codigo);
     if (!it) return;
     const p = buscarProducto(codigo);
-    const ex = p ? (Number(p.existencia) || 0) : 0;
+    const ex = p ? existenciaEn(p, almacenTrabajoId()) : 0;
     it.qty = Math.min(ex, Math.max(1, it.qty + delta));
     it.error = null;
     renderBaja();
@@ -693,11 +943,12 @@
     if (procesandoBaja) return;
     const it = bajaItems.find(i => i.codigo === codigo);
     if (!it) return;
+    const alm = almacenTrabajoId();
     const p = buscarProducto(codigo);
-    const ex = p ? (Number(p.existencia) || 0) : 0;
+    const ex = p ? existenciaEn(p, alm) : 0;
     let n = parseInt(valor);
     if (!Number.isInteger(n) || n < 1) n = 1;
-    if (n > ex) { n = ex; showToast(`${codigo}: solo hay ${ex} en existencia`, 'error'); }
+    if (n > ex) { n = ex; showToast(`${codigo}: solo hay ${ex} en ${nombreAlmacen(alm)}`, 'error'); }
     it.qty = n;
     it.error = null;
     renderBaja();
@@ -718,16 +969,17 @@
       btn.textContent = 'Dar de baja';
       return;
     }
+    const alm = almacenTrabajoId();
     cont.innerHTML = bajaItems.map(it => {
       const p = buscarProducto(it.codigo) || {};
-      const ex = Number(p.existencia) || 0;
+      const ex = existenciaEn(p, alm);
       const flash = it.codigo === ultimoAgregado ? ' flash-row' : '';
       return `<div class="flex items-center gap-2 py-2.5${flash}">
         <div class="min-w-0 flex-1">
-          <div class="text-sm font-semibold text-gray-900">${it.codigo}</div>
-          <div class="text-xs text-gray-500 truncate">${p.descripcion || ''}</div>
-          <div class="text-xs text-gray-500">Existencia ${ex} → <span class="font-semibold text-gray-900">${ex - it.qty}</span> ${p.unidad || ''}</div>
-          ${it.error ? `<div class="text-xs font-medium text-red-600 mt-0.5">${it.error}</div>` : ''}
+          <div class="text-sm font-semibold text-gray-900">${esc(it.codigo)}</div>
+          <div class="text-xs text-gray-500 truncate">${esc(p.descripcion || '')}</div>
+          <div class="text-xs text-gray-500">Existencia ${ex} → <span class="font-semibold text-gray-900">${ex - it.qty}</span> ${esc(p.unidad || '')}</div>
+          ${it.error ? `<div class="text-xs font-medium text-red-600 mt-0.5">${esc(it.error)}</div>` : ''}
         </div>
         <div class="flex items-center gap-1 shrink-0">
           <button onclick="ajustarBaja('${it.codigo}', -1)" ${it.qty <= 1 ? 'disabled' : ''} aria-label="Restar una unidad" class="w-9 h-9 border border-gray-200 rounded-md text-lg leading-none hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed">−</button>
@@ -748,14 +1000,15 @@
     const q = document.getElementById('bajaBuscar').value.trim().toLowerCase();
     const box = document.getElementById('bajaResultados');
     if (!q) { box.classList.add('hidden'); box.innerHTML = ''; return; }
-    const res = productosGlobales.filter(p => (Number(p.existencia) || 0) > 0 &&
+    const alm = almacenTrabajoId();
+    const res = productosGlobales.filter(p => existenciaEn(p, alm) > 0 &&
       ((p.codigo || '').toLowerCase().includes(q) || (p.descripcion || '').toLowerCase().includes(q))).slice(0, 6);
     box.innerHTML = res.length
       ? res.map(p => `<button type="button" onclick="elegirParaBaja('${p.codigo}')" class="w-full text-left px-3 py-2 border-b border-gray-100 last:border-0 hover:bg-gray-50 flex items-center justify-between gap-3">
-          <span class="min-w-0"><span class="block text-sm font-semibold text-gray-900">${p.codigo}</span><span class="block text-xs text-gray-500 truncate">${p.descripcion}</span></span>
-          <span class="text-xs text-gray-500 shrink-0">${Number(p.existencia) || 0} ${p.unidad || ''}</span>
+          <span class="min-w-0"><span class="block text-sm font-semibold text-gray-900">${esc(p.codigo)}</span><span class="block text-xs text-gray-500 truncate">${esc(p.descripcion)}</span></span>
+          <span class="text-xs text-gray-500 shrink-0">${existenciaEn(p, alm)} ${esc(p.unidad || '')}</span>
         </button>`).join('')
-      : '<div class="px-3 py-2 text-sm text-gray-500">Sin resultados con existencia</div>';
+      : `<div class="px-3 py-2 text-sm text-gray-500">Sin resultados con existencia en ${esc(nombreAlmacen(alm))}</div>`;
     box.classList.remove('hidden');
   }
 
@@ -776,6 +1029,8 @@
 
   async function ejecutarBaja() {
     if (procesandoBaja || !bajaItems.length) return;
+    const alm = almacenTrabajoId();
+    if (!alm) { showToast('Elige un almacén de trabajo', 'error'); return; }
     procesandoBaja = true;
     const btn = document.getElementById('btnEjecutarBaja');
     btn.disabled = true;
@@ -787,7 +1042,7 @@
         const res = await fetch(`${API_URL}/movimiento`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: it.codigo, cantidad: -it.qty })
+          body: JSON.stringify({ id: it.codigo, cantidad: -it.qty, id_almacen: alm })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'No se pudo registrar la baja');
@@ -808,42 +1063,89 @@
     if (okN) showToast(`${okN} ${plural(okN, 'producto dado de baja', 'productos dados de baja')}`, 'success');
     if (fallidos.length) showToast(`${fallidos.length} ${plural(fallidos.length, 'falló', 'fallaron')}: revisa la lista`, 'error');
   }
-  // ---------- Exportar una marca a Excel ----------
-  function exportarMarca() {
+
+  // ---------- Exportar a Excel (por almacén, por marca o ambos) ----------
+  function marcasDisponibles() {
+    const mapa = new Map();
+    productosGlobales.forEach(p => {
+      const m = (p.marca || '').trim();
+      if (m && !mapa.has(m.toLowerCase())) mapa.set(m.toLowerCase(), m);
+    });
+    return [...mapa.values()].sort((a, b) => a.localeCompare(b, 'es'));
+  }
+
+  function abrirExportar() {
     if (!productosGlobales.length) { showToast('El inventario aún no termina de cargar', 'error'); return; }
+    document.getElementById('expAlmacen').innerHTML = opcionesAlmacen(filtroAlmacenId() || '', true);
 
     // Si ya estás filtrando por Marca, la sugiere automáticamente
-    const sugerida = document.getElementById('filterField').value === 'marca'
-      ? document.getElementById('searchInput').value.trim() : '';
-    const marca = prompt('¿Qué marca quieres exportar?', sugerida);
-    if (!marca || !marca.trim()) return;
+    const marcas = marcasDisponibles();
+    let sugerida = '';
+    if (document.getElementById('filterField').value === 'marca') {
+      const t = document.getElementById('searchInput').value.trim().toLowerCase();
+      sugerida = marcas.find(m => m.toLowerCase() === t) || '';
+    }
+    document.getElementById('expMarca').innerHTML = '<option value="">Todas las marcas</option>' +
+      marcas.map(m => `<option value="${esc(m)}" ${m === sugerida ? 'selected' : ''}>${esc(m)}</option>`).join('');
 
-    const buscada = marca.trim().toLowerCase();
-    const filas = productosGlobales
-      .filter(p => (p.marca || '').trim().toLowerCase() === buscada)
-      .map(p => ({
-        'Existencia':     Number(p.existencia) || 0,
-        'Nombre':         p.descripcion || '',
-        'Código':         p.codigo,
-        'Último costo':   Number(p.ultimo_costo) || 0,
-        'Precio público': Number(p.precio_publico) || 0,
-        'Precio mayoreo': Number(p.precio_mayoreo) || 0,
-      }));
+    actualizarResumenExport();
+    abrirModal('exportModal');
+  }
 
-    if (!filas.length) { showToast(`No hay productos de la marca "${marca.trim()}"`, 'error'); return; }
+  function productosParaExportar() {
+    const alm = parseInt(document.getElementById('expAlmacen').value) || null;
+    const marca = document.getElementById('expMarca').value.trim();
+    let lista = productosGlobales;
+    if (marca) lista = lista.filter(p => (p.marca || '').trim().toLowerCase() === marca.toLowerCase());
+    if (alm) lista = lista.filter(p => filaAlmacen(p, alm));
+    return { alm, marca, lista };
+  }
 
-    const limpio = marca.trim().replace(/[:\\\/?*\[\]]/g, '');
+  function actualizarResumenExport() {
+    const { lista } = productosParaExportar();
+    document.getElementById('expResumen').textContent = `Se exportarán ${lista.length} ${plural(lista.length, 'producto', 'productos')}.`;
+  }
+
+  function exportarExcel() {
+    const { alm, marca, lista } = productosParaExportar();
+    if (!lista.length) { showToast('No hay productos con esos filtros', 'error'); return; }
+
+    const filas = lista.map(p => {
+      const fila = {};
+      const enAlmacen = alm ? filaAlmacen(p, alm) : null;
+      if (alm) fila['Existencia'] = Number(enAlmacen.existencia) || 0;
+      else fila['Existencia total'] = existenciaTotal(p);
+      fila['Nombre'] = p.descripcion || '';
+      fila['Código'] = p.codigo;
+      if (!marca) fila['Marca'] = p.marca || '';
+      if (alm) fila['Ubicación'] = enAlmacen.ubicacion || '';
+      fila['Último costo'] = Number(p.ultimo_costo) || 0;
+      fila['Precio público'] = Number(p.precio_publico) || 0;
+      fila['Precio mayoreo'] = Number(p.precio_mayoreo) || 0;
+      // Con "Todos los almacenes", una columna de existencia por cada almacén
+      if (!alm) almacenes.forEach(a => { fila[`Exist. ${a.nombre}`] = existenciaEn(p, a.id); });
+      return fila;
+    });
+
+    const limpiar = s => String(s).replace(/[:\\\/?*\[\]]/g, '').trim();
+    const partes = [limpiar(alm ? nombreAlmacen(alm) : 'Todos los almacenes'), marca ? limpiar(marca) : ''].filter(Boolean);
+
     const hoja = XLSX.utils.json_to_sheet(filas);
-           // Ancho automático: se ajusta al texto más largo de cada columna (máximo 60)
+    // Ancho automático: se ajusta al texto más largo de cada columna (máximo 60)
     hoja['!cols'] = Object.keys(filas[0]).map(col => ({
       wch: Math.min(60, Math.max(col.length, ...filas.map(f => String(f[col] ?? '').length)) + 2)
     }));
     const libro = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(libro, hoja, (limpio || 'Inventario').slice(0, 31));
-    XLSX.writeFile(libro, `Inventario_${limpio || 'marca'}.xlsx`);
-    showToast(`Excel generado: ${filas.length} productos`, 'success');
+    XLSX.utils.book_append_sheet(libro, hoja, (partes.join(' - ') || 'Inventario').slice(0, 31));
+    XLSX.writeFile(libro, `Inventario_${partes.join('_').replace(/\s+/g, '_')}.xlsx`);
+    cerrarModal('exportModal');
+    showToast(`Excel generado: ${filas.length} ${plural(filas.length, 'producto', 'productos')}`, 'success');
   }
-  window.onload = cargar;
+
+  window.onload = async () => {
+    await cargarAlmacenes();
+    await cargar();
+  };
 </script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 import psycopg2
 from psycopg2.extras import RealDictCursor  # 👈 Para que nos regrese diccionarios limpios como hacía SQLite
@@ -19,17 +19,22 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 🔗 ¡PEGA AQUÍ TU URL DE NEON CON LA CONTRASEÑA REAL QUE REVELASTE EN EL OJITO!
 DB_URL = os.getenv("DATABASE_URL")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123")
+
+# Almacén al que se asignan los productos que todavía no tienen ninguno.
+# Al arrancar por primera vez con esta versión, ahí queda todo lo que ya existía.
+ALMACEN_INICIAL = "Bodega La Paz"
 
 if not DB_URL:
     raise ValueError("⚠️ Falta la variable DATABASE_URL en el entorno local")
 
+
 def init_db():
     with psycopg2.connect(DB_URL) as conn:
+        # 1. Tabla de productos (catálogo). La columna "existencia" se conserva
+        #    como el TOTAL de todos los almacenes, porque la cotizadora la lee.
         with conn.cursor() as cursor:
-            # 1. Creamos la tabla usando TIMESTAMP WITH TIME ZONE (por si la corres desde cero en otro lado)
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS productos (
                     codigo TEXT PRIMARY KEY,
@@ -47,176 +52,355 @@ def init_db():
                     ultima_actualizacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
                 )
             """)
-            
-            # 2. Forzamos la actualización de la columna existente para tu base de datos actual
-            try:
+        conn.commit()
+
+        # 2. Ajuste viejo de la columna de fecha. Va en su propia transacción
+        #    para que, si falla, no tumbe lo que sigue.
+        try:
+            with conn.cursor() as cursor:
                 cursor.execute("""
-                    ALTER TABLE productos 
+                    ALTER TABLE productos
                     ALTER COLUMN ultima_actualizacion TYPE TIMESTAMP WITH TIME ZONE;
                 """)
-            except Exception as e:
-                print("La columna ya estaba actualizada o hubo un detalle:", e)
-                
             conn.commit()
+        except Exception as e:
+            conn.rollback()
+            print("La columna ya estaba actualizada o hubo un detalle:", e)
+
+        # 3. Almacenes y existencias por almacén
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS almacenes (
+                    id SERIAL PRIMARY KEY,
+                    nombre TEXT UNIQUE NOT NULL
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS existencias (
+                    codigo TEXT NOT NULL REFERENCES productos(codigo) ON DELETE CASCADE ON UPDATE CASCADE,
+                    id_almacen INTEGER NOT NULL REFERENCES almacenes(id),
+                    existencia INTEGER NOT NULL DEFAULT 0,
+                    ubicacion TEXT DEFAULT '',
+                    PRIMARY KEY (codigo, id_almacen)
+                )
+            """)
+            cursor.execute(
+                "INSERT INTO almacenes (nombre) VALUES (%s) ON CONFLICT (nombre) DO NOTHING",
+                (ALMACEN_INICIAL,),
+            )
+            # Todo producto que no esté en ningún almacén pasa al almacén inicial,
+            # con la existencia y ubicación que tenía.
+            cursor.execute("""
+                INSERT INTO existencias (codigo, id_almacen, existencia, ubicacion)
+                SELECT p.codigo, a.id, GREATEST(COALESCE(p.existencia, 0), 0), COALESCE(p.ubicacion, '')
+                FROM productos p
+                JOIN almacenes a ON a.nombre = %s
+                WHERE NOT EXISTS (SELECT 1 FROM existencias e WHERE e.codigo = p.codigo)
+            """, (ALMACEN_INICIAL,))
+            if cursor.rowcount:
+                print(f"✅ {cursor.rowcount} productos asignados a {ALMACEN_INICIAL}")
+            # El total de cada producto (lo que lee la cotizadora) = suma de sus almacenes.
+            # Solo cambia los que no cuadran y no mueve la fecha de última actualización.
+            cursor.execute("""
+                UPDATE productos p
+                SET existencia = t.total
+                FROM (
+                    SELECT p2.codigo, COALESCE(SUM(e.existencia), 0) AS total
+                    FROM productos p2
+                    LEFT JOIN existencias e ON e.codigo = p2.codigo
+                    GROUP BY p2.codigo
+                ) t
+                WHERE t.codigo = p.codigo AND p.existencia IS DISTINCT FROM t.total
+            """)
+        conn.commit()
+
 
 init_db()
 
-# Modelos de datos (Se quedan exactamente igual)
-# Reemplaza esta clase en tu main.py
+
+# ---------- Utilidades ----------
+
+def recalcular_total(cursor, codigo):
+    """Deja en productos.existencia la suma de todos los almacenes."""
+    cursor.execute("""
+        UPDATE productos
+        SET existencia = COALESCE((SELECT SUM(existencia) FROM existencias WHERE codigo = %s), 0),
+            ultima_actualizacion = NOW()
+        WHERE codigo = %s
+    """, (codigo, codigo))
+
+
+def almacen_por_defecto(cursor):
+    """Id del almacén inicial; si no existe, el primero que haya."""
+    cursor.execute("SELECT id FROM almacenes WHERE nombre = %s", (ALMACEN_INICIAL,))
+    row = cursor.fetchone()
+    if row:
+        return row[0]
+    cursor.execute("SELECT id FROM almacenes ORDER BY id LIMIT 1")
+    row = cursor.fetchone()
+    return row[0] if row else None
+
+
+# ---------- Modelos de datos ----------
+
 class Producto(BaseModel):
     codigo: str
     familia: Optional[str] = ""
     marca: Optional[str] = ""
     descripcion: str
     estatus: Optional[str] = ""
-    existencia: Optional[int] = 0          # 👈 Si se manda vacío, se guarda como 0
+    existencia: Optional[int] = 0          # Existencia inicial en el almacén elegido
     unidad: Optional[str] = ""
-    ubicacion: Optional[str] = ""
-    ultimo_costo: Optional[float] = 0.0    # 👈 Si se manda vacío, se guarda como 0.0
+    ubicacion: Optional[str] = ""          # Ubicación dentro del almacén elegido
+    ultimo_costo: Optional[float] = 0.0
     moneda: Optional[str] = ""
-    precio_mayoreo: Optional[float] = 0.0  # 👈 Si se manda vacío, se guarda como 0.0
-    precio_publico: Optional[float] = 0.0  # 👈 Si se manda vacío, se guarda como 0.0
+    precio_mayoreo: Optional[float] = 0.0
+    precio_publico: Optional[float] = 0.0
+    id_almacen: Optional[int] = None       # Si no viene, se usa el almacén inicial
+
 
 class Movimiento(BaseModel):
     id: str
     cantidad: int
-class UpdateProducto(BaseModel):
-    password: str
-    familia: Optional[str] = ""
-    marca: Optional[str] = ""
-    descripcion: str
-    estatus: Optional[str] = ""
-    existencia: Optional[int] = 0          # 👈 Protegido si se manda vacío
-    unidad: Optional[str] = ""
-    ubicacion: Optional[str] = ""
-    ultimo_costo: Optional[float] = 0.0    # 👈 Protegido si se manda vacío
-    moneda: Optional[str] = ""
-    precio_mayoreo: Optional[float] = 0.0  # 👈 Protegido si se manda vacío
-    precio_publico: Optional[float] = 0.0  # 👈 Protegido si se manda vacío
+    id_almacen: Optional[int] = None       # Si no viene, se usa el almacén inicial
 
-@app.post("/productos")  #  ¡Listo! Ahora sí coincide con tu frontend
+
+class AlmacenNuevo(BaseModel):
+    nombre: str
+
+
+# ---------- Almacenes ----------
+
+@app.get("/almacenes")
+def listar_almacenes():
+    with psycopg2.connect(DB_URL) as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute("SELECT id, nombre FROM almacenes ORDER BY id")
+            return list(cursor.fetchall())
+
+
+@app.post("/almacenes")
+def crear_almacen(datos: AlmacenNuevo):
+    nombre = (datos.nombre or "").strip()
+    if not nombre:
+        raise HTTPException(status_code=400, detail="El nombre del almacén es obligatorio")
+    with psycopg2.connect(DB_URL) as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute("SELECT 1 FROM almacenes WHERE LOWER(nombre) = LOWER(%s)", (nombre,))
+            if cursor.fetchone():
+                raise HTTPException(status_code=400, detail="Ya existe un almacén con ese nombre")
+            cursor.execute("INSERT INTO almacenes (nombre) VALUES (%s) RETURNING id, nombre", (nombre,))
+            nuevo = cursor.fetchone()
+        conn.commit()
+    return nuevo
+
+
+# ---------- Productos ----------
+
+@app.post("/productos")
 def crear_producto(producto: Producto):
     try:
         with psycopg2.connect(DB_URL) as conn:
             with conn.cursor() as cursor:
-                # Cambiamos los '?' por '%s' que es lo que entiende Postgres
+                id_alm = producto.id_almacen or almacen_por_defecto(cursor)
+                cursor.execute("SELECT 1 FROM almacenes WHERE id = %s", (id_alm,))
+                if not cursor.fetchone():
+                    raise HTTPException(status_code=400, detail="El almacén elegido no existe")
+
+                existencia = max(0, producto.existencia or 0)
                 cursor.execute("""
-                    INSERT INTO productos (codigo, familia, marca, descripcion, estatus, existencia, unidad, ubicacion, ultimo_costo, moneda, precio_mayoreo, precio_publico) 
+                    INSERT INTO productos (codigo, familia, marca, descripcion, estatus, existencia, unidad, ubicacion, ultimo_costo, moneda, precio_mayoreo, precio_publico)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """, (producto.codigo, producto.familia, producto.marca, producto.descripcion, producto.estatus, 
-                      producto.existencia, producto.unidad, producto.ubicacion, producto.ultimo_costo, producto.moneda, 
+                """, (producto.codigo, producto.familia, producto.marca, producto.descripcion, producto.estatus,
+                      existencia, producto.unidad, producto.ubicacion, producto.ultimo_costo, producto.moneda,
                       producto.precio_mayoreo, producto.precio_publico))
-                conn.commit()
-        
+                cursor.execute("""
+                    INSERT INTO existencias (codigo, id_almacen, existencia, ubicacion)
+                    VALUES (%s, %s, %s, %s)
+                """, (producto.codigo, id_alm, existencia, producto.ubicacion or ""))
+                recalcular_total(cursor, producto.codigo)
+            conn.commit()
+
         os.makedirs("qrs", exist_ok=True)
         qr_img = qrcode.make(producto.codigo)
         qr_img.save(f"qrs/{producto.codigo}.png")
-        
+
         return {"status": "Producto registrado y QR generado"}
-    except psycopg2.IntegrityError:  # Captura el error de duplicados de Postgres
+    except psycopg2.IntegrityError:  # Código duplicado
         raise HTTPException(status_code=400, detail="El Código del producto ya existe")
+
 
 @app.post("/movimiento")
 def registrar_movimiento(movimiento: Movimiento):
     with psycopg2.connect(DB_URL) as conn:
         with conn.cursor() as cursor:
-            cursor.execute("SELECT existencia, descripcion FROM productos WHERE codigo = %s", (movimiento.id,))
+            cursor.execute("SELECT descripcion FROM productos WHERE codigo = %s", (movimiento.id,))
             row = cursor.fetchone()
             if not row:
                 raise HTTPException(status_code=404, detail="Producto no encontrado")
-            
-            stock_actual, descripcion = row
-            nuevo_stock = stock_actual + movimiento.cantidad
-            
-            if nuevo_stock < 0:
-                raise HTTPException(status_code=400, detail=f"Stock insuficiente para {descripcion}")
-            
-            # AGREGAMOS LA FECHA AQUÍ:
+            descripcion = row[0]
+
+            id_alm = movimiento.id_almacen or almacen_por_defecto(cursor)
+            cursor.execute("SELECT nombre FROM almacenes WHERE id = %s", (id_alm,))
+            alm = cursor.fetchone()
+            if not alm:
+                raise HTTPException(status_code=404, detail="Almacén no encontrado")
+            nombre_almacen = alm[0]
+
+            # FOR UPDATE: si dos personas mueven el mismo producto a la vez, la
+            # segunda espera a que termine la primera y no se pisan los números.
             cursor.execute("""
-                UPDATE productos 
-                SET existencia = %s, ultima_actualizacion = NOW() 
-                WHERE codigo = %s
-            """, (nuevo_stock, movimiento.id))
-            conn.commit()
-        
+                SELECT existencia FROM existencias
+                WHERE codigo = %s AND id_almacen = %s
+                FOR UPDATE
+            """, (movimiento.id, id_alm))
+            fila = cursor.fetchone()
+            stock_actual = (fila[0] or 0) if fila else 0
+            nuevo_stock = stock_actual + movimiento.cantidad
+
+            if nuevo_stock < 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Stock insuficiente para {descripcion} en {nombre_almacen} (hay {stock_actual})",
+                )
+
+            if fila:
+                cursor.execute("""
+                    UPDATE existencias SET existencia = %s
+                    WHERE codigo = %s AND id_almacen = %s
+                """, (nuevo_stock, movimiento.id, id_alm))
+            else:
+                # Primera entrada de este producto en este almacén
+                cursor.execute("""
+                    INSERT INTO existencias (codigo, id_almacen, existencia, ubicacion)
+                    VALUES (%s, %s, %s, '')
+                """, (movimiento.id, id_alm, nuevo_stock))
+
+            recalcular_total(cursor, movimiento.id)
+            cursor.execute("SELECT existencia FROM productos WHERE codigo = %s", (movimiento.id,))
+            total = cursor.fetchone()[0]
+        conn.commit()
+
     tipo = "Entrada" if movimiento.cantidad > 0 else "Salida/Venta"
-    return {"status": f"{tipo} registrada", "producto": descripcion, "nuevo_stock": nuevo_stock}
+    return {
+        "status": f"{tipo} registrada",
+        "producto": descripcion,
+        "nuevo_stock": nuevo_stock,
+        "almacen": nombre_almacen,
+        "existencia_total": total,
+    }
+
 
 @app.get("/productos")
 def listar_productos():
     with psycopg2.connect(DB_URL) as conn:
-        # Usamos RealDictCursor para mapear automáticamente las columnas a formato JSON JSON
         with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-            cursor.execute("SELECT * FROM productos")
+            # Cada producto trae "existencias": su lista de almacenes con
+            # ubicación y existencia en cada uno.
+            cursor.execute("""
+                SELECT p.*,
+                       COALESCE(
+                           json_agg(
+                               json_build_object(
+                                   'id_almacen', a.id,
+                                   'almacen', a.nombre,
+                                   'ubicacion', e.ubicacion,
+                                   'existencia', e.existencia
+                               ) ORDER BY a.id
+                           ) FILTER (WHERE e.codigo IS NOT NULL),
+                           '[]'::json
+                       ) AS existencias
+                FROM productos p
+                LEFT JOIN existencias e ON e.codigo = p.codigo
+                LEFT JOIN almacenes a ON a.id = e.id_almacen
+                GROUP BY p.codigo
+                ORDER BY p.codigo
+            """)
             return list(cursor.fetchall())
 
+
 @app.put("/productos/{codigo}")
-def editar_producto(codigo: str, datos: dict = {}): # 👈 Le agregamos "= {}" para volverlo inmune a bodies vacíos
-    # 1. Validar contraseña de administrador
-  
-        
-    # 2. Función interna para limpiar números (si viene "" o "-", lo convierte en 0 de forma segura)
+def editar_producto(codigo: str, datos: dict = {}):
+    # Limpia números (si viene "" o "-", lo convierte en el valor por defecto)
     def limpiar_numero(valor, defecto=0.0):
         if valor is None or str(valor).strip() in ("", "-", "null", "undefined"):
             return defecto
         try:
             return float(valor)
-        except:
+        except Exception:
             return defecto
 
-    # 3. Extraer y limpiar cada campo de forma segura (si no viene, usa un valor por defecto)
     familia = str(datos.get("familia") or "").strip()
     marca = str(datos.get("marca") or "").strip()
     descripcion = str(datos.get("descripcion") or "").strip()
     estatus = str(datos.get("estatus") or "").strip()
-    existencia = int(limpiar_numero(datos.get("existencia"), 0))
     unidad = str(datos.get("unidad") or "").strip()
-    ubicacion = str(datos.get("ubicacion") or "").strip()
     ultimo_costo = limpiar_numero(datos.get("ultimo_costo"), 0.0)
     moneda = str(datos.get("moneda") or "").strip()
     precio_mayoreo = limpiar_numero(datos.get("precio_mayoreo"), 0.0)
     precio_publico = limpiar_numero(datos.get("precio_publico"), 0.0)
+    existencias = datos.get("existencias")
 
-    # 4. Validar que al menos la descripción no esté vacía
     if not descripcion:
         raise HTTPException(status_code=400, detail="La descripción es obligatoria")
 
-    # 5. Guardar en la base de datos Neon
     with psycopg2.connect(DB_URL) as conn:
         with conn.cursor() as cursor:
+            # La existencia y la ubicación ya no se editan aquí: van por almacén (abajo).
             cursor.execute("""
-                UPDATE productos SET 
-                    familia = %s, marca = %s, descripcion = %s, estatus = %s, existencia = %s, 
-                    unidad = %s, ubicacion = %s, ultimo_costo = %s, moneda = %s, precio_mayoreo = %s, 
+                UPDATE productos SET
+                    familia = %s, marca = %s, descripcion = %s, estatus = %s,
+                    unidad = %s, ultimo_costo = %s, moneda = %s, precio_mayoreo = %s,
                     precio_publico = %s, ultima_actualizacion = NOW()
                 WHERE codigo = %s
-            """, (familia, marca, descripcion, estatus, existencia,
-                  unidad, ubicacion, ultimo_costo, moneda, precio_mayoreo, 
+            """, (familia, marca, descripcion, estatus,
+                  unidad, ultimo_costo, moneda, precio_mayoreo,
                   precio_publico, codigo))
-            conn.commit()
-            
             if cursor.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Producto no encontrado")
-                
+
+            if isinstance(existencias, list):
+                for e in existencias:
+                    if not isinstance(e, dict):
+                        raise HTTPException(status_code=400, detail="Formato de existencias inválido")
+                    try:
+                        id_alm = int(e.get("id_almacen"))
+                    except Exception:
+                        raise HTTPException(status_code=400, detail="Almacén inválido")
+                    cantidad = int(limpiar_numero(e.get("existencia"), 0))
+                    if cantidad < 0:
+                        raise HTTPException(status_code=400, detail="La existencia no puede ser negativa")
+                    ubicacion = str(e.get("ubicacion") or "").strip()
+
+                    cursor.execute("SELECT 1 FROM almacenes WHERE id = %s", (id_alm,))
+                    if not cursor.fetchone():
+                        raise HTTPException(status_code=400, detail=f"El almacén {id_alm} no existe")
+
+                    cursor.execute("""
+                        INSERT INTO existencias (codigo, id_almacen, existencia, ubicacion)
+                        VALUES (%s, %s, %s, %s)
+                        ON CONFLICT (codigo, id_almacen)
+                        DO UPDATE SET existencia = EXCLUDED.existencia, ubicacion = EXCLUDED.ubicacion
+                    """, (codigo, id_alm, cantidad, ubicacion))
+                recalcular_total(cursor, codigo)
+        conn.commit()
+
     return {"status": "Producto actualizado correctamente"}
+
+
 @app.delete("/productos/{codigo}")
 def eliminar_producto(codigo: str):
-    # Opcional: Si mantuviste la seguridad por contraseña, tendrías que pedirla aquí también.
-    # Por ahora lo dejaremos directo para que funcione a la primera.
-    
     with psycopg2.connect(DB_URL) as conn:
         with conn.cursor() as cursor:
-            # Ejecutamos el comando DELETE de SQL
+            # Sus existencias por almacén se borran solas (ON DELETE CASCADE)
             cursor.execute("DELETE FROM productos WHERE codigo = %s", (codigo,))
             conn.commit()
-            
-            # Si rowcount es 0, significa que no existía ningún producto con ese código
+
             if cursor.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Producto no encontrado")
-                
-    # Opcional: Eliminar también el código QR generado para ahorrar espacio
+
     ruta_qr = f"qrs/{codigo}.png"
     if os.path.exists(ruta_qr):
         os.remove(ruta_qr)
-                
+
     return {"status": f"Producto {codigo} eliminado correctamente"}
