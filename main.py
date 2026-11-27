@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 import psycopg2
 from psycopg2.extras import RealDictCursor  # 👈 Para que nos regrese diccionarios limpios como hacía SQLite
@@ -84,21 +84,22 @@ def init_db():
                     PRIMARY KEY (codigo, id_almacen)
                 )
             """)
-            cursor.execute(
-                "INSERT INTO almacenes (nombre) VALUES (%s) ON CONFLICT (nombre) DO NOTHING",
-                (ALMACEN_INICIAL,),
-            )
-            # Todo producto que no esté en ningún almacén pasa al almacén inicial,
+            # El almacén inicial solo se crea si no hay ninguno. Así, si después
+            # lo borras o lo cambias, no vuelve a aparecer al reiniciar el servidor.
+            cursor.execute("SELECT COUNT(*) FROM almacenes")
+            if cursor.fetchone()[0] == 0:
+                cursor.execute("INSERT INTO almacenes (nombre) VALUES (%s)", (ALMACEN_INICIAL,))
+            id_defecto = almacen_por_defecto(cursor)
+            # Todo producto que no esté en ningún almacén pasa al almacén por defecto,
             # con la existencia y ubicación que tenía.
             cursor.execute("""
                 INSERT INTO existencias (codigo, id_almacen, existencia, ubicacion)
-                SELECT p.codigo, a.id, GREATEST(COALESCE(p.existencia, 0), 0), COALESCE(p.ubicacion, '')
+                SELECT p.codigo, %s, GREATEST(COALESCE(p.existencia, 0), 0), COALESCE(p.ubicacion, '')
                 FROM productos p
-                JOIN almacenes a ON a.nombre = %s
                 WHERE NOT EXISTS (SELECT 1 FROM existencias e WHERE e.codigo = p.codigo)
-            """, (ALMACEN_INICIAL,))
+            """, (id_defecto,))
             if cursor.rowcount:
-                print(f"✅ {cursor.rowcount} productos asignados a {ALMACEN_INICIAL}")
+                print(f"✅ {cursor.rowcount} productos asignados al almacén {id_defecto}")
             # El total de cada producto (lo que lee la cotizadora) = suma de sus almacenes.
             # Solo cambia los que no cuadran y no mueve la fecha de última actualización.
             cursor.execute("""
@@ -114,8 +115,6 @@ def init_db():
             """)
         conn.commit()
 
-
-init_db()
 
 
 # ---------- Utilidades ----------
@@ -139,6 +138,9 @@ def almacen_por_defecto(cursor):
     cursor.execute("SELECT id FROM almacenes ORDER BY id LIMIT 1")
     row = cursor.fetchone()
     return row[0] if row else None
+
+
+init_db()
 
 
 # ---------- Modelos de datos ----------
@@ -193,6 +195,43 @@ def crear_almacen(datos: AlmacenNuevo):
             nuevo = cursor.fetchone()
         conn.commit()
     return nuevo
+
+
+@app.delete("/almacenes/{id_almacen}")
+def eliminar_almacen(id_almacen: int, x_admin_password: Optional[str] = Header(None)):
+    # Se valida en el servidor (no solo en la página)
+    if x_admin_password != ADMIN_PASSWORD:
+        raise HTTPException(status_code=401, detail="Contraseña incorrecta")
+    with psycopg2.connect(DB_URL) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT nombre FROM almacenes WHERE id = %s", (id_almacen,))
+            row = cursor.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Almacén no encontrado")
+            nombre = row[0]
+
+            cursor.execute("SELECT COUNT(*) FROM almacenes")
+            if cursor.fetchone()[0] <= 1:
+                raise HTTPException(status_code=400, detail="No puedes borrar el único almacén")
+
+            # No se borra un almacén que todavía tenga mercancía
+            cursor.execute("""
+                SELECT COUNT(*), COALESCE(SUM(existencia), 0)
+                FROM existencias WHERE id_almacen = %s AND existencia > 0
+            """, (id_almacen,))
+            productos_con_stock, unidades = cursor.fetchone()
+            if productos_con_stock:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{nombre} todavía tiene {unidades} unidades en {productos_con_stock} productos. "
+                           f"Pásalas a otro almacén o déjalas en 0 antes de borrarlo.",
+                )
+
+            # Solo quedan filas en 0: se borran junto con el almacén
+            cursor.execute("DELETE FROM existencias WHERE id_almacen = %s", (id_almacen,))
+            cursor.execute("DELETE FROM almacenes WHERE id = %s", (id_almacen,))
+        conn.commit()
+    return {"status": f"Almacén {nombre} eliminado"}
 
 
 # ---------- Productos ----------
