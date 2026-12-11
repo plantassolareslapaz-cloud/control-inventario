@@ -208,6 +208,7 @@
         </div>
       </div>
     </div>
+    <input type="password" id="newPass" placeholder="Contraseña de autorización*" autocomplete="off" class="w-full border border-gray-200 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 mt-3">
     <button onclick="guardarNuevo()" class="w-full mt-4 bg-blue-700 hover:bg-blue-800 text-white rounded-md px-4 py-2 text-sm font-medium">Guardar producto</button>
     <button onclick="cerrarModal('nuevoModal')" class="w-full mt-2 border border-gray-200 rounded-md px-4 py-2 text-sm font-medium hover:bg-gray-50">Cancelar</button>
   </div>
@@ -254,7 +255,8 @@
   <div class="bg-white rounded-lg shadow-xl w-full max-w-xs p-5">
     <h3 class="text-base font-semibold text-gray-900 mb-1">Cantidad a mover — <span id="qtyCodigo" class="text-gray-500 font-normal"></span></h3>
     <p class="text-xs text-gray-500 mb-3">Almacén: <span id="qtyAlmacen" class="font-semibold text-gray-700"></span></p>
-    <input type="number" id="qtyInput" value="1" min="1" class="w-full border border-gray-200 rounded-md px-3 py-2 text-sm mb-4">
+    <input type="number" id="qtyInput" value="1" min="1" class="w-full border border-gray-200 rounded-md px-3 py-2 text-sm mb-3">
+    <input type="password" id="qtyPass" placeholder="Contraseña de autorización*" autocomplete="off" onkeydown="if (event.key === 'Enter') procesarMovimiento()" class="w-full border border-gray-200 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 mb-4">
     <button onclick="procesarMovimiento()" class="w-full bg-blue-700 hover:bg-blue-800 text-white rounded-md px-4 py-2 text-sm font-medium">Confirmar</button>
     <button onclick="cerrarModal('qtyModal')" class="w-full mt-2 border border-gray-200 rounded-md px-4 py-2 text-sm font-medium hover:bg-gray-50">Cancelar</button>
   </div>
@@ -298,6 +300,17 @@
   </div>
 </div>
 
+<!-- Modal: confirmar con contraseña -->
+<div id="passModal" class="modal-overlay">
+  <form onsubmit="event.preventDefault(); responderPassword(true)" class="bg-white rounded-lg shadow-xl w-full max-w-xs p-5">
+    <h3 id="passModalTitulo" class="text-base font-semibold text-gray-900 mb-1"></h3>
+    <p id="passModalDetalle" class="text-sm text-gray-500 mb-3"></p>
+    <input type="password" id="passModalInput" placeholder="Contraseña de autorización*" autocomplete="off" class="w-full border border-gray-200 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 mb-4">
+    <button type="submit" class="w-full bg-blue-700 hover:bg-blue-800 text-white rounded-md px-4 py-2 text-sm font-medium">Confirmar</button>
+    <button type="button" onclick="responderPassword(false)" class="w-full mt-2 border border-gray-200 rounded-md px-4 py-2 text-sm font-medium hover:bg-gray-50">Cancelar</button>
+  </form>
+</div>
+
 <div id="toastContainer" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[2000] flex flex-col items-center gap-2 w-[calc(100%-2rem)] max-w-sm"></div>
 
 <script>
@@ -327,6 +340,34 @@
     t.textContent = msg;
     c.appendChild(t);
     setTimeout(() => t.remove(), 3200);
+  }
+
+  // ---------- Contraseña para modificar ----------
+  // Consultar es libre. Todo lo que cambia el inventario manda la contraseña al
+  // servidor, que es quien la revisa (ya no está escrita en esta página).
+  function hdrPass(pass) {
+    return { 'X-Admin-Password': encodeURIComponent(pass || '') };
+  }
+
+  let resolverPassword = null;
+  function pedirPassword(titulo, detalle) {
+    document.getElementById('passModalTitulo').textContent = titulo;
+    document.getElementById('passModalDetalle').textContent = detalle || '';
+    document.getElementById('passModalDetalle').classList.toggle('hidden', !detalle);
+    const inp = document.getElementById('passModalInput');
+    inp.value = '';
+    abrirModal('passModal');
+    setTimeout(() => inp.focus(), 50);
+    return new Promise(resolve => { resolverPassword = resolve; });
+  }
+
+  function responderPassword(confirmar) {
+    const pass = document.getElementById('passModalInput').value;
+    if (confirmar && !pass) { showToast('Escribe la contraseña de autorización', 'error'); return; }
+    document.getElementById('passModal').classList.remove('open');
+    document.getElementById('passModalInput').value = '';
+    const r = resolverPassword; resolverPassword = null;
+    if (r) r(confirmar ? pass : null);
   }
 
   function qrUrl(codigo, size) {
@@ -469,7 +510,7 @@
     const pass = document.getElementById('passBorrarAlmacen').value;
     if (!pass) { showToast('Escribe la contraseña de autorización', 'error'); return; }
     try {
-      const res = await fetch(`${API_URL}/almacenes/${id}`, { method: 'DELETE', headers: { 'X-Admin-Password': pass } });
+      const res = await fetch(`${API_URL}/almacenes/${id}`, { method: 'DELETE', headers: hdrPass(pass) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'No se pudo eliminar el almacén');
       almacenPorBorrar = null;
@@ -485,9 +526,11 @@
     const inp = document.getElementById('nuevoAlmacenNombre');
     const nombre = inp.value.trim();
     if (!nombre) { showToast('Escribe el nombre del almacén', 'error'); return; }
+    const pass = await pedirPassword(`Agregar almacén "${nombre}"`);
+    if (pass === null) return;
     try {
       const res = await fetch(`${API_URL}/almacenes`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre })
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...hdrPass(pass) }, body: JSON.stringify({ nombre })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'No se pudo crear el almacén');
@@ -679,6 +722,7 @@
       codEscaneado = decoded;
       document.getElementById('qtyCodigo').textContent = decoded;
       document.getElementById('qtyAlmacen').textContent = nombreAlmacen(almacenTrabajoId());
+      document.getElementById('qtyPass').value = '';
       abrirModal('qtyModal');
       try { scanner.pause(); } catch (e) {}
     });
@@ -696,16 +740,19 @@
     if (!Number.isInteger(cant) || cant < 1) { showToast('La cantidad debe ser 1 o más', 'error'); return; }
     const alm = almacenTrabajoId();
     if (!alm) { showToast('Elige un almacén de trabajo', 'error'); return; }
+    const pass = document.getElementById('qtyPass').value;
+    if (!pass) { showToast('Escribe la contraseña de autorización', 'error'); return; }
     try {
       const res = await fetch(`${API_URL}/movimiento`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...hdrPass(pass) },
         body: JSON.stringify({ id: codEscaneado, cantidad: modoActual === 'entrada' ? cant : -cant, id_almacen: alm })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Error en movimiento');
       cerrarModal('qtyModal');
       document.getElementById('qtyInput').value = 1;
+      document.getElementById('qtyPass').value = '';
       showToast(`${data.status} en ${data.almacen}: ${data.producto} → ${data.nuevo_stock}`, 'success');
       cargar();
       if (scanner) { try { scanner.resume(); } catch (e) {} }
@@ -742,14 +789,17 @@
     if (!datos.codigo || !datos.descripcion) { showToast('Código y descripción son obligatorios', 'error'); return; }
     if (!idAlm) { showToast('Elige el almacén donde se da de alta', 'error'); return; }
     if (datos.existencia < 0) { showToast('La existencia no puede ser negativa', 'error'); return; }
+    const pass = document.getElementById('newPass').value;
+    if (!pass) { showToast('Escribe la contraseña de autorización', 'error'); return; }
     try {
       const res = await fetch(`${API_URL}/productos`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos)
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...hdrPass(pass) }, body: JSON.stringify(datos)
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Error al guardar');
       cerrarModal('nuevoModal');
       limpiarFormularioNuevo();
+      document.getElementById('newPass').value = '';
       showToast('Producto registrado', 'success');
       cargar();
     } catch (e) {
@@ -808,10 +858,8 @@
   }
 
   async function validarYEditar() {
-    if (document.getElementById('passInput').value !== 'admin123') {
-      showToast('Contraseña incorrecta', 'error');
-      return;
-    }
+    const pass = document.getElementById('passInput').value;
+    if (!pass) { showToast('Escribe la contraseña de autorización', 'error'); return; }
     const existencias = [];
     for (const e of edicionExistencias) {
       const n = parseInt(e.existencia);
@@ -820,7 +868,6 @@
     }
     const codigo = document.getElementById('editId').value;
     const datos = {
-      password: document.getElementById('passInput').value,
       descripcion: document.getElementById('editDesc').value,
       familia: document.getElementById('editFamilia').value,
       marca: document.getElementById('editMarca').value,
@@ -834,7 +881,7 @@
     };
     try {
       const res = await fetch(`${API_URL}/productos/${encodeURIComponent(codigo)}`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos)
+        method: 'PUT', headers: { 'Content-Type': 'application/json', ...hdrPass(pass) }, body: JSON.stringify(datos)
       });
       if (!res.ok) { const d = await res.json(); throw new Error(d.detail || 'Error al actualizar'); }
       cerrarModal('editModal');
@@ -846,9 +893,10 @@
   }
 
   async function borrarProducto(codigo) {
-    if (!confirm(`¿Eliminar permanentemente el código ${codigo}? Se borra de todos los almacenes.`)) return;
+    const pass = await pedirPassword(`Eliminar ${codigo}`, 'Se borra de todos los almacenes y no se puede deshacer.');
+    if (pass === null) return;
     try {
-      const res = await fetch(`${API_URL}/productos/${encodeURIComponent(codigo)}`, { method: 'DELETE' });
+      const res = await fetch(`${API_URL}/productos/${encodeURIComponent(codigo)}`, { method: 'DELETE', headers: hdrPass(pass) });
       if (!res.ok) { const d = await res.json(); throw new Error(d.detail || 'Error al eliminar'); }
       showToast('Producto eliminado', 'success');
       cargar();
@@ -1143,8 +1191,14 @@
     if (procesandoBaja || !bajaItems.length) return;
     const alm = almacenTrabajoId();
     if (!alm) { showToast('Elige un almacén de trabajo', 'error'); return; }
-    procesandoBaja = true;
     const alta = modoRapido === 'alta';
+    const uds = bajaItems.reduce((s, i) => s + i.qty, 0);
+    const pass = await pedirPassword(
+      `${alta ? 'Dar de alta' : 'Dar de baja'} ${uds} ${plural(uds, 'unidad', 'unidades')}`,
+      `${bajaItems.length} ${plural(bajaItems.length, 'producto', 'productos')} en ${nombreAlmacen(alm)}`
+    );
+    if (pass === null || procesandoBaja) return;
+    procesandoBaja = true;
     const btn = document.getElementById('btnEjecutarBaja');
     btn.disabled = true;
     btn.textContent = 'Procesando…';
@@ -1154,7 +1208,7 @@
       try {
         const res = await fetch(`${API_URL}/movimiento`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...hdrPass(pass) },
           body: JSON.stringify({ id: it.codigo, cantidad: alta ? it.qty : -it.qty, id_almacen: alm })
         });
         const data = await res.json().catch(() => ({}));
@@ -1174,7 +1228,8 @@
     procesandoBaja = false;
     renderBaja();
     if (okN) showToast(`${okN} ${alta ? plural(okN, 'producto dado de alta', 'productos dados de alta') : plural(okN, 'producto dado de baja', 'productos dados de baja')} en ${nombreAlmacen(alm)}`, 'success');
-    if (fallidos.length) showToast(`${fallidos.length} ${plural(fallidos.length, 'falló', 'fallaron')}: revisa la lista`, 'error');
+    if (fallidos.length && fallidos.every(f => f.msg === 'Contraseña incorrecta')) showToast('Contraseña incorrecta: no se movió nada', 'error');
+    else if (fallidos.length) showToast(`${fallidos.length} ${plural(fallidos.length, 'falló', 'fallaron')}: revisa la lista`, 'error');
   }
 
   // ---------- Exportar a Excel (por almacén, por marca o ambos) ----------
