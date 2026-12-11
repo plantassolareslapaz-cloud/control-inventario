@@ -1,4 +1,6 @@
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, HTTPException, Header, Depends
+import hmac
+from urllib.parse import unquote
 from fastapi.middleware.cors import CORSMiddleware
 import psycopg2
 from psycopg2.extras import RealDictCursor  # 👈 Para que nos regrese diccionarios limpios como hacía SQLite
@@ -20,7 +22,19 @@ app.add_middleware(
 )
 
 DB_URL = os.getenv("DATABASE_URL")
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123")
+# Contraseña para MODIFICAR el inventario. Vive solo en Render (variable
+# ADMIN_PASSWORD), nunca en la página. Consultar no la necesita.
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
+if not ADMIN_PASSWORD:
+    raise ValueError("⚠️ Falta la variable ADMIN_PASSWORD en el entorno")
+
+
+def requiere_password(x_admin_password: Optional[str] = Header(None)):
+    """Toda ruta que modifica datos pide la contraseña en el encabezado
+    X-Admin-Password. La página la manda codificada (por si trae acentos)."""
+    recibida = unquote(x_admin_password or "")
+    if not recibida or not hmac.compare_digest(recibida.encode(), ADMIN_PASSWORD.encode()):
+        raise HTTPException(status_code=403, detail="Contraseña incorrecta")
 
 # Almacén al que se asignan los productos que todavía no tienen ninguno.
 # Al arrancar por primera vez con esta versión, ahí queda todo lo que ya existía.
@@ -181,7 +195,7 @@ def listar_almacenes():
             return list(cursor.fetchall())
 
 
-@app.post("/almacenes")
+@app.post("/almacenes", dependencies=[Depends(requiere_password)])
 def crear_almacen(datos: AlmacenNuevo):
     nombre = (datos.nombre or "").strip()
     if not nombre:
@@ -197,11 +211,8 @@ def crear_almacen(datos: AlmacenNuevo):
     return nuevo
 
 
-@app.delete("/almacenes/{id_almacen}")
-def eliminar_almacen(id_almacen: int, x_admin_password: Optional[str] = Header(None)):
-    # Se valida en el servidor (no solo en la página)
-    if x_admin_password != ADMIN_PASSWORD:
-        raise HTTPException(status_code=401, detail="Contraseña incorrecta")
+@app.delete("/almacenes/{id_almacen}", dependencies=[Depends(requiere_password)])
+def eliminar_almacen(id_almacen: int):
     with psycopg2.connect(DB_URL) as conn:
         with conn.cursor() as cursor:
             cursor.execute("SELECT nombre FROM almacenes WHERE id = %s", (id_almacen,))
@@ -236,7 +247,7 @@ def eliminar_almacen(id_almacen: int, x_admin_password: Optional[str] = Header(N
 
 # ---------- Productos ----------
 
-@app.post("/productos")
+@app.post("/productos", dependencies=[Depends(requiere_password)])
 def crear_producto(producto: Producto):
     try:
         with psycopg2.connect(DB_URL) as conn:
@@ -269,7 +280,7 @@ def crear_producto(producto: Producto):
         raise HTTPException(status_code=400, detail="El Código del producto ya existe")
 
 
-@app.post("/movimiento")
+@app.post("/movimiento", dependencies=[Depends(requiere_password)])
 def registrar_movimiento(movimiento: Movimiento):
     with psycopg2.connect(DB_URL) as conn:
         with conn.cursor() as cursor:
@@ -358,7 +369,7 @@ def listar_productos():
             return list(cursor.fetchall())
 
 
-@app.put("/productos/{codigo}")
+@app.put("/productos/{codigo}", dependencies=[Depends(requiere_password)])
 def editar_producto(codigo: str, datos: dict = {}):
     # Limpia números (si viene "" o "-", lo convierte en el valor por defecto)
     def limpiar_numero(valor, defecto=0.0):
@@ -427,7 +438,7 @@ def editar_producto(codigo: str, datos: dict = {}):
     return {"status": "Producto actualizado correctamente"}
 
 
-@app.delete("/productos/{codigo}")
+@app.delete("/productos/{codigo}", dependencies=[Depends(requiere_password)])
 def eliminar_producto(codigo: str):
     with psycopg2.connect(DB_URL) as conn:
         with conn.cursor() as cursor:
